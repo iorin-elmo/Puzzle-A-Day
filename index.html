@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Puzzle A Day</title>
+<style>
+body{font-family:sans-serif;margin:20px;background:#f5f5f5}
+#wrap{display:flex;gap:24px}
+#board{display:grid;grid-template-columns:repeat(9,56px);grid-auto-rows:56px;position:relative}
+.cell{border:1px solid #bbb;background:#fff;display:flex;align-items:center;justify-content:center;font-size:12px}
+.wall{background:#444}
+.target{background:#fff7cc;font-weight:bold}
+#pieces{position:relative;width:320px;min-height:700px}
+svg{position:absolute;cursor:grab;touch-action:none}
+svg{overflow:visible}
+.piece rect{stroke:#333;stroke-width:2}
+</style>
+</head>
+<body>
+<h2>Puzzle A Day</h2>
+<p>R or DoubleClick to rotate</p>
+<h1 id="clearMsg" style="display:none;color:#2a7;font-family:sans-serif;">Clear!</h1>
+<div id="wrap">
+<div id="board"></div>
+<div id="pieces"></div>
+</div>
+<script>
+const CELL=56;
+const labels=[
+["Jan","Feb","Mar","Apr","1","2","3","Mon","Tue"],
+["May","4","5","6","7","8","9","Wed",""],
+["Jun","10","11","12","13","31","15","Thu",""],
+["Jul","16","17","18","19","20","21","Fri","Sat"],
+["Aug","22","23","24","25","26","27","","Sun"],
+["Sep","Oct","Nov","Dec","28","29","30","14",null]
+];
+
+const d=new Date();
+const months=["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const w=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+const targets=new Set([months[d.getMonth()],String(d.getDate()),w[d.getDay()]]);
+
+const board=document.getElementById("board");
+for(let r=0;r<6;r++){
+ for(let c=0;c<9;c++){
+   const div=document.createElement("div");
+   const v=labels[r][c];
+   if(v===null){div.className="cell wall";}
+   else{
+      div.className="cell";
+      div.textContent = v || "";
+      div.style.color = "#999";  // 薄い灰色
+
+      if(targets.has(v)){
+        div.classList.add("target");
+        div.style.color = "#000";
+      }
+   }
+   board.appendChild(div);
+ }
+}
+
+const COLORS={
+F:"#ff6b6b",
+I:"#4ecdc4",
+L:"#45b7d1",
+N:"#f7b267",
+P:"#c77dff",
+T:"#95d5b2",
+U:"#ffd166",
+V:"#90be6d",
+Y:"#f28482",
+Z:"#577590"
+};
+
+const defs={
+F:[[1,0],[2,0],[0,1],[1,1],[1,2]],
+I:[[0,0],[0,1],[0,2],[0,3],[0,4]],
+L:[[0,0],[0,1],[0,2],[0,3],[1,3]],
+N:[[0,0],[0,1],[1,1],[1,2],[1,3]],
+P:[[0,0],[1,0],[0,1],[1,1],[1,2]],
+T:[[0,0],[1,0],[2,0],[1,1],[1,2]],
+U:[[0,0],[2,0],[0,1],[1,1],[2,1]],
+V:[[0,0],[0,1],[0,2],[1,2],[2,2]],
+Y:[[1,0],[1,1],[1,2],[1,3],[0,1]],
+Z:[[0,0],[1,0],[1,1],[1,2],[2,2]]
+};
+
+let active=null;
+
+function canPlace(svg,left,top){
+  const boardRect = board.getBoundingClientRect();
+  const piecesRect = pieces.getBoundingClientRect();
+  const boardX = boardRect.left - piecesRect.left;
+  const boardY = boardRect.top - piecesRect.top;
+
+  const col = Math.round((left - boardX) / CELL);
+  const row = Math.round((top - boardY) / CELL);
+  const pts = norm(svg.shape);
+
+  for(const [dx,dy] of pts){
+    const r = row + dy;
+    const c = col + dx;
+    if(r < 0 || r >= labels.length || c < 0 || c >= labels[0].length || labels[r][c] === null){
+      return false;
+    }
+  }
+
+  const occupied = new Set();
+  document.querySelectorAll(".piece").forEach(other=>{
+    if(other === svg) return;
+    const l = parseFloat(other.style.left);
+    const t = parseFloat(other.style.top);
+    if(isNaN(l) || isNaN(t)) return;
+
+    const oc = Math.round((l - boardX) / CELL);
+    const orow = Math.round((t - boardY) / CELL);
+    norm(other.shape).forEach(([dx,dy])=>{
+      occupied.add((orow+dy)+","+(oc+dx));
+    });
+  });
+
+  for(const [dx,dy] of pts){
+    const key = (row+dy)+","+(col+dx);
+    if(occupied.has(key)) return false;
+  }
+  return true;
+}
+
+
+const pieces=document.getElementById("pieces");
+
+function norm(shape){
+ let pts=shape.map(([x,y])=>[x,y]);
+ let minx=Math.min(...pts.map(p=>p[0]));
+ let miny=Math.min(...pts.map(p=>p[1]));
+ return pts.map(([x,y])=>[x-minx,y-miny]);
+}
+function rotate(shape){
+ return norm(shape.map(([x,y])=>[-y,x]));
+}
+function drawPiece(name,shape){
+ const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+ svg.dataset.name=name;
+ svg.shape=shape;
+ svg.classList.add("piece");
+
+ svg.style.left="10px";
+ svg.style.top=(Object.keys(defs).length*0)+"px";
+
+ render(svg);
+ svg.addEventListener("dblclick",()=>{
+   const old = svg.shape;
+   const rotated = rotate(svg.shape);
+   const left = parseFloat(svg.style.left)||0;
+   const top = parseFloat(svg.style.top)||0;
+
+   svg.shape = rotated;
+   // 盤面外（退避エリア）なら自由に回転可
+   const boardRect = board.getBoundingClientRect();
+   const piecesRect = pieces.getBoundingClientRect();
+   const boardX = boardRect.left - piecesRect.left;
+   const boardY = boardRect.top - piecesRect.top;
+   const boardW = labels[0].length * CELL;
+   const boardH = labels.length * CELL;
+
+   const outside =
+      left < boardX || left >= boardX + boardW ||
+      top < boardY || top >= boardY + boardH;
+
+   if(outside || canPlace(svg,left,top)){
+      render(svg);
+      checkClear();
+   }else{
+      svg.shape = old;
+   }
+ });
+
+ let sx=0, sy=0, ox=0, oy=0;
+ svg.addEventListener("pointerdown",(e)=>{
+   active=svg;
+   sx=e.clientX;
+   sy=e.clientY;
+   ox=parseFloat(svg.style.left)||0;
+   oy=parseFloat(svg.style.top)||0;
+   svg.dataset.prevLeft = ox;
+   svg.dataset.prevTop = oy;
+   svg.setPointerCapture(e.pointerId);
+   svg.style.cursor="grabbing";
+ });
+
+ svg.addEventListener("pointermove",(e)=>{
+   if(!svg.hasPointerCapture(e.pointerId)) return;
+   const dx=e.clientX-sx;
+   const dy=e.clientY-sy;
+   svg.style.left=(ox+dx)+"px";
+   svg.style.top=(oy+dy)+"px";
+ });
+
+ svg.addEventListener("pointerup",(e)=>{
+   if(svg.hasPointerCapture(e.pointerId)){
+     svg.releasePointerCapture(e.pointerId);
+   }
+
+   // board の左上を基準にスナップ
+   const boardRect = board.getBoundingClientRect();
+   const piecesRect = pieces.getBoundingClientRect();
+
+   const boardX = boardRect.left - piecesRect.left;
+   const boardY = boardRect.top - piecesRect.top;
+
+   const x = parseFloat(svg.style.left) || 0;
+   const y = parseFloat(svg.style.top) || 0;
+
+   const snapX = boardX + Math.round((x - boardX) / CELL) * CELL;
+   const snapY = boardY + Math.round((y - boardY) / CELL) * CELL;
+
+   // 盤面外ならそのまま置く（＝全面が退避エリア）
+   const boardW = labels[0].length * CELL;
+   const boardH = labels.length * CELL;
+
+   if (
+      x < boardX || x >= boardX + boardW ||
+      y < boardY || y >= boardY + boardH
+   ){
+      checkClear();
+      svg.style.cursor = "grab";
+      return;
+   }
+
+   // 配置可能か判定
+   const pts = norm(svg.shape);
+   let ok = true;
+   const col = Math.round((snapX - boardX) / CELL);
+   const row = Math.round((snapY - boardY) / CELL);
+
+   for(const [dx,dy] of pts){
+     const r = row + dy;
+     const c = col + dx;
+     if(r < 0 || r >= labels.length || c < 0 || c >= labels[0].length || labels[r][c] === null){
+       ok = false;
+       break;
+     }
+   }
+
+   // 他のミノとの重なり判定
+   if(ok){
+     const occupied = new Set();
+
+     document.querySelectorAll(".piece").forEach(other=>{
+       if(other === svg) return;
+
+       const left = parseFloat(other.style.left);
+       const top  = parseFloat(other.style.top);
+       if(isNaN(left) || isNaN(top)) return;
+
+       const oc = Math.round((left - boardX) / CELL);
+       const orow = Math.round((top - boardY) / CELL);
+
+       norm(other.shape).forEach(([dx,dy])=>{
+         occupied.add((orow + dy) + "," + (oc + dx));
+       });
+     });
+
+     for(const [dx,dy] of pts){
+       const key = (row + dy) + "," + (col + dx);
+       if(occupied.has(key)){
+         ok = false;
+         break;
+       }
+     }
+   }
+
+   if(ok){
+     svg.style.left = snapX + "px";
+     svg.style.top  = snapY + "px";
+   }else{
+     svg.style.left = (parseFloat(svg.dataset.prevLeft)||0) + "px";
+     svg.style.top  = (parseFloat(svg.dataset.prevTop)||0) + "px";
+   }
+
+   checkClear();
+   svg.style.cursor="grab";
+ });
+
+ pieces.appendChild(svg);
+}
+function render(svg){
+ while(svg.firstChild)svg.removeChild(svg.firstChild);
+ const pts=norm(svg.shape);
+ let maxx=0,maxy=0;
+ pts.forEach(([x,y])=>{
+  maxx=Math.max(maxx,x);maxy=Math.max(maxy,y);
+  const r=document.createElementNS("http://www.w3.org/2000/svg","rect");
+  r.setAttribute("fill", COLORS[svg.dataset.name] || "#7db7ff");
+  r.setAttribute("x",x*CELL);
+  r.setAttribute("y",y*CELL);
+  r.setAttribute("width",CELL);
+  r.setAttribute("height",CELL);
+  svg.appendChild(r);
+ });
+ const w=(maxx+1)*CELL;
+ const h=(maxy+1)*CELL;
+ svg.setAttribute("viewBox",`0 0 ${w} ${h}`);
+ svg.setAttribute("width",w);
+ svg.setAttribute("height",h);
+}
+Object.entries(defs).forEach(([k,v],i)=>{
+  drawPiece(k,v);
+  const p=pieces.lastElementChild;
+  p.style.top=(i*65)+"px";
+});
+
+
+function checkClear(){
+  const filled = new Set();
+
+  document.querySelectorAll(".piece").forEach(svg=>{
+    const left = parseFloat(svg.style.left);
+    const top = parseFloat(svg.style.top);
+    if(isNaN(left) || isNaN(top)) return;
+
+    const boardRect = board.getBoundingClientRect();
+    const piecesRect = pieces.getBoundingClientRect();
+    const boardX = boardRect.left - piecesRect.left;
+    const boardY = boardRect.top - piecesRect.top;
+
+    const col = Math.round((left - boardX) / CELL);
+    const row = Math.round((top - boardY) / CELL);
+
+    norm(svg.shape).forEach(([dx,dy])=>{
+      filled.add((row + dy) + "," + (col + dx));
+    });
+  });
+
+  let ok = true;
+  for(let r=0;r<labels.length;r++){
+    for(let c=0;c<labels[r].length;c++){
+      const v = labels[r][c];
+      if(v === null) continue;
+      if(targets.has(v)) continue;
+
+      if(!filled.has(r + "," + c)){
+        ok = false;
+        break;
+      }
+    }
+    if(!ok) break;
+  }
+
+  document.getElementById("clearMsg").style.display =
+    ok ? "block" : "none";
+}
+
+document.addEventListener("keydown",e=>{
+ if(e.key==="r"||e.key==="R"){
+   const s=document.querySelector(".piece:hover");
+   if(s){s.shape=rotate(s.shape);render(s);}
+ }
+});
+</script>
+</body>
+</html>
